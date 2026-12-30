@@ -53,7 +53,7 @@ try {
     $null = Start-It $self 'wunsch'
     $update = Send-It Get 'update'; Test-Same 'neue Version gefunden' $update.available $new; Test-Has 'Umlaute' $update.notes ([string][char]0x201E + 'Gr' + [char]0xF6 + [char]0xDF + 'er')
     $null = Send-It Put 'search' @{ place = @(53.4, 7.3); latest = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 3600; what = 'child' }
-    Test-Has 'nicht während einer Suche' (Send-It Post 'update' @{ action = 'aktualisieren' }) 'eine Suche'
+    Test-Has 'nicht während einer Suche' (Send-It Post 'update' @{ action = 'aktualisieren' }) '422'
     $null = Send-It Delete 'search'
     $null = Send-It Put 'settings' @{ maxDistance = 7700 }
 
