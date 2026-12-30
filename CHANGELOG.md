@@ -1,8 +1,10 @@
 # Änderungen
 
-## 0.1.0-beta.1
+## 0.1.0-beta.1 (30.12.2026)
 
 Erste Version, als Beta zum Erproben mit mehreren Einheiten.
+
+### Neu
 
 - Vier Programme zur Auswahl, für Raspberry Pi, Linux-PC und Windows
 - Sucht täglich nach neuen Versionen. Installiert wird nur auf Klick, auf der Seite des Programms oder mit diesem Installationsprogramm

@@ -56,8 +56,13 @@ Unter Windows heißen sie genauso: `Drohnen-Programme.ps1 liste` in einer PowerS
 - Es sendet nichts über euch. GitHub sieht wie bei jeder Webseite eure IP-Adresse.
 - Die Seiten laufen im Netz des Fahrzeugs über HTTP. Gebt die Ports nicht im Router frei.
 
-## Entwickeln
-`gemeinsam/` enthält, was in allen vier Programmen gleich ist (Update-Karte, Schnittstelle, Tests, GitHub-Action). `tests/` spielt alles gegen ein nachgebautes GitHub durch, auf echten Rechnern mit Linux und Windows in der GitHub-Action.
+## Für Entwickler
+`gemeinsam/` enthält, was in allen vier Programmen gleich ist (Updates, „Über die App“, Changelog, Fußzeile, GitHub-Action). Nach einer Änderung verteilt `gemeinsam/verteilen.sh` es in die vier Projekte, die daneben liegen. `tests/` spielt alles gegen ein nachgebautes GitHub durch, auf echten Rechnern mit Linux und Windows in der GitHub-Action.
+
+**Neue Version:** Nummer in `drohnen-programme.sh` und `Drohnen-Programme.ps1` erhöhen, `CHANGELOG.md` ergänzen, dann `git tag 0.1.0-beta.2` und den Tag pushen.
+
+## Projekt und Kontakt
+Dennis Bögner, [open-drone-tools.de](https://open-drone-tools.de/), [info@open-drone-tools.de](mailto:info@open-drone-tools.de). Fehler bitte unter „Issues“ melden, ohne Einsatzdaten. [Projekt unterstützen](https://www.buymeacoffee.com/denni95112)
 
 ## Lizenz
 [MIT](LICENSE)
