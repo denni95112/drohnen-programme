@@ -1,0 +1,57 @@
+# Spielt Installation, Update, kaputtes Update und Entfernen auf echten Rechnern von GitHub durch.
+# Ein Tag wie 0.1.0-beta.1 legt danach das Release an. Er muss zur Version in beiden Skripten passen.
+name: Prüfen und Release anlegen
+
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck drohnen-programme.sh tests/pruefen.sh
+      - name: Testpakete laden
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release download testpakete --pattern 'testpakete-linux-x64.tar' && tar xf testpakete-linux-x64.tar
+      - run: sudo bash tests/pruefen.sh "$PWD/pakete"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testpakete laden
+        env: { GH_TOKEN: '${{ github.token }}' }
+        shell: bash
+        run: gh release download testpakete --pattern 'testpakete-win-x64.tar' && tar xf testpakete-win-x64.tar
+      - shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\pruefen.ps1 "$PWD\pakete"
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release anlegen
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          VERSION=$GITHUB_REF_NAME
+          grep -qx "SCRIPT_VERSION=$VERSION" drohnen-programme.sh
+          grep -qF "\$ScriptVersion = '$VERSION'" Drohnen-Programme.ps1
+          awk -v version="$VERSION" '$0 ~ "^## " { found = ($2 == version); next } found' CHANGELOG.md > text.md
+          test -s text.md
+          FILES="drohnen-programme.sh Drohnen-Programme.ps1 Drohnen-Programme.bat"
+          # Für Windows beides zusammen
+          zip Drohnen-Programme-Windows.zip Drohnen-Programme.ps1 Drohnen-Programme.bat LICENSE
+          sha256sum $FILES Drohnen-Programme-Windows.zip > SHA256SUMS.txt
+          gh release create "$VERSION" --draft --verify-tag --title "Drohnen-Programme $VERSION" --notes-file text.md $([[ $VERSION == *-* ]] && echo --prerelease) $FILES Drohnen-Programme-Windows.zip SHA256SUMS.txt
+          gh release edit "$VERSION" --draft=false
