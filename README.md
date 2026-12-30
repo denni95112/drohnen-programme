@@ -20,9 +20,13 @@ Alle vier brauchen einen Zugang zu [UAV-BOS](https://beta.uav-bos.de/) für die 
 
 **Raspberry Pi (4 oder 5, 64-Bit-System) oder Linux-PC mit Debian oder Ubuntu**
 
-1. `drohnen-programme.sh` vom [neuesten Release](https://github.com/denni95112/drohnen-programme/releases) laden
-2. `sudo bash drohnen-programme.sh`
-3. Mit der Leertaste auswählen, mit der Eingabetaste bestätigen
+1. Im Terminal laden und starten:
+   ```sh
+   curl -fLO https://github.com/denni95112/drohnen-programme/releases/download/0.1.0-beta.1/drohnen-programme.sh && sudo bash drohnen-programme.sh
+   ```
+2. Mit der Leertaste auswählen, mit der Eingabetaste bestätigen
+
+Gibt es schon ein neueres Installationsprogramm, holt es sich das beim Start selbst. Später genügt `sudo drohnen-programme`.
 
 **Windows 10 oder 11**
 
