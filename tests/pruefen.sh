@@ -27,7 +27,7 @@ C=(curl -s -m 10 -b "$WORK/kekse" -c "$WORK/kekse" -H X-Requested-With:x -H Cont
 state() { "${C[@]}" "http://localhost:$1/api/update" | jq -r ".$2"; }
 
 echo "== Ohne Schlüssel"
-OUT=$(bash "$WORK/start.sh" installieren flugzeit 2>&1); ok "schlägt fehl" $? 1; has "sagt warum" "$OUT" "der Zugang fehlt"
+OUT=$(bash "$WORK/start.sh" installieren flugzeit 2>&1); ok "schlägt fehl" $? 1; has "sagt warum" "$OUT" "fehlt der Zugangsschlüssel"
 echo geheim | bash "$WORK/start.sh" schluessel
 ok "nur root liest den Schlüssel" "$(stat -c %a:%U /etc/drohnen-programme/token)" 600:root
 OUT=$(bash "$WORK/start.sh" installieren quatsch 2>&1); has "falscher Name" "$OUT" "gibt es nicht"
@@ -85,7 +85,7 @@ OUT=$(drohnen-programme aktualisieren landsuche 2>&1); ok "schlägt fehl" $? 1; 
 ok "alte Version läuft" "$(version 5110)" "$NEW"
 ok "Einstellungen gerettet" "$("${C[@]}" http://localhost:5110/api/settings | jq -r .maxDistance)" 7700
 ok "auf der Seite" "$(state 5110 state)" failed
-ok "keine Reste" "$(ls -d /opt/*.alt* /var/lib/drohnen-programme/laden.* 2>/dev/null)" ""
+ok "keine Reste" "$(ls -d /opt/*.alt* /opt/*.neu /var/lib/landsuche.* /var/lib/drohnen-programme/laden.* 2>/dev/null)" ""
 
 echo "== Beschädigtes Paket"
 rm -rf "$R/land-suche/9.0.0-beta.2"; broken 9.0.0-beta.3; echo x >> "$(ls "$R"/land-suche/9.0.0-beta.3/*.tar.gz)"
@@ -111,6 +111,52 @@ drohnen-programme kanal beta
 mkdir -p "$R/drohnen-programme/9.0.0-beta.1"; sed 's/^SCRIPT_VERSION=.*/SCRIPT_VERSION=9.0.0-beta.1/' "$HERE/drohnen-programme.sh" > "$R/drohnen-programme/9.0.0-beta.1/drohnen-programme.sh"
 (cd "$R/drohnen-programme/9.0.0-beta.1" && sha256sum drohnen-programme.sh > SHA256SUMS.txt)
 OUT=$(drohnen-programme aktualisieren 2>&1); ok "erneuert sich selbst" "$(drohnen-programme --version)" 9.0.0-beta.1; has "und macht weiter" "$OUT" "Land-Suche ist aktuell"
+
+echo "== Während einer Suche, auch wenn sie erst beim Laden beginnt"
+cp -r "$R/land-suche/$NEW" "$WORK/alt"; ZIEL=9.0.0-beta.5; good() { # Version: eine, die läuft
+    mkdir -p "$R/land-suche/$1" "$WORK/bau"; local a; a="landsuche-$1-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)"
+    tar -C "$WORK/bau" -xzf "$PACKAGES/land-suche/$NEW/landsuche-$NEW-linux-${a##*-}.tar.gz"; mv "$WORK/bau"/* "$WORK/bau/$a"; echo "$1" > "$WORK/bau/$a/VERSION"
+    tar -C "$WORK/bau" -czf "$R/land-suche/$1/$a.tar.gz" "$a"; rm -rf "$WORK/bau"; (cd "$R/land-suche/$1" && sha256sum -- *.tar.gz > SHA256SUMS.txt); }
+good $ZIEL
+"${C[@]}" -X PUT -d "{\"place\":[53.4,7.3],\"latest\":$(($(date +%s) - 3600)),\"what\":\"child\"}" http://localhost:5110/api/search > /dev/null
+OUT=$(drohnen-programme aktualisieren landsuche 2>&1); has "wartet" "$OUT" "Es läuft eine Suche"; ok "alte Version" "$(cat /opt/landsuche/VERSION)" "$NEW"
+"${C[@]}" -X DELETE http://localhost:5110/api/search
+
+echo "== Stecker gezogen, an vielen Stellen"
+rounds() { # Anzahl, Version, was am Ende laufen darf
+    local n t before
+    for n in $(seq "$1"); do
+        before=$(cat /opt/landsuche/VERSION)
+        t=$(awk -v n="$n" -v all="$1" 'BEGIN { printf "%.2f", 0.3 + n * '"$4"' / all }')
+        setsid drohnen-programme aktualisieren landsuche > /dev/null 2>&1 & local p=$!
+        sleep "$t"; kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null
+        # So startet der Rechner danach
+        systemctl stop landsuche 2>/dev/null; drohnen-programme reparieren > /dev/null 2>&1; systemctl start landsuche
+        for _ in $(seq 20); do [ -n "$(version 5110)" ] && break; sleep 0.5; done
+        local now set left; now=$(cat /opt/landsuche/VERSION 2>/dev/null) set=$("${C[@]}" http://localhost:5110/api/settings | jq -r .maxDistance 2>/dev/null) left=$(ls -d /opt/*.neu /opt/*.alt /var/lib/landsuche.* /var/lib/drohnen-programme/laden.* /var/lib/drohnen-programme/laufend/* 2>/dev/null)
+        if [ -z "$(version 5110)" ] || [ "$set" != 7700 ] || [ -n "$left" ] || { [ "$now" != "$before" ] && [ "$now" != "$3" ]; }; then echo "FEHLT nach $t s: Version „$now“, Einstellung „$set“, Reste „$left“"; BAD=$((BAD + 1)); fi
+        echo "$t s: $before -> $now"
+    done
+}
+rounds 14 $ZIEL $ZIEL 9
+rm -rf "$R/land-suche/$ZIEL"; broken 9.0.0-beta.6; rounds 14 9.0.0-beta.6 keine 12
+rm -rf "$R/land-suche/9.0.0-beta.6"; good $ZIEL; drohnen-programme aktualisieren landsuche > /dev/null; ok "danach geht es ganz normal" "$(cat /opt/landsuche/VERSION)" $ZIEL
+
+echo "== Fenster geschlossen"
+good 9.0.0-beta.7; setsid drohnen-programme aktualisieren landsuche > /dev/null 2>&1 & P=$!
+until [ -e /var/lib/drohnen-programme/laufend/landsuche ]; do sleep 0.05; done; kill -HUP -- "-$P"; wait $P
+ok "wird trotzdem fertig" "$(cat /opt/landsuche/VERSION) $(systemctl is-active landsuche)" "9.0.0-beta.7 active"
+
+echo "== Sicherung mit falscher Uhr"
+for n in 1 2 3; do touch -d 2030-01-0$n "/var/lib/drohnen-programme/sicherung/landsuche-x-$n.tar.gz"; done
+broken 9.0.0-beta.8; drohnen-programme aktualisieren landsuche > /dev/null 2>&1
+ok "Einstellungen gerettet" "$("${C[@]}" http://localhost:5110/api/settings | jq -r .maxDistance)" 7700; rm -rf "$R/land-suche/9.0.0-beta.8"
+
+echo "== Abgelaufener Schlüssel, öffentliche Repositories"
+kill $SERVER; python3 "$HERE/tests/github.py" 5200 "$R" "" abgelaufen & SERVER=$!; sleep 1
+OUT=$(drohnen-programme aktualisieren landsuche 2>&1); has "geht trotzdem" "$OUT" "ist aktuell"
+kill $SERVER; sleep 1; OUT=$(drohnen-programme aktualisieren landsuche 2>&1); has "ohne Netz" "$OUT" "nicht erreichbar"; ok "Schlüssel bleibt" "$(cat /etc/drohnen-programme/token)" geheim
+python3 "$HERE/tests/github.py" 5200 "$R" geheim & SERVER=$!; sleep 1
 
 echo "== Entfernen"
 drohnen-programme entfernen landsuche

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Stands in for GitHub: github.py <port> <folder> [token]. The folder holds <repository>/<version>/<files>."""
+"""Stands in for GitHub: github.py <port> <folder> [token] [expired]. The folder holds <repository>/<version>/<files>."""
 import http.server, json, pathlib, sys
 
 PORT, ROOT = int(sys.argv[1]), pathlib.Path(sys.argv[2])
 TOKEN = sys.argv[3] if len(sys.argv) > 3 else ""
+EXPIRED = len(sys.argv) > 4  # every key is refused, also for what is public
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -24,6 +25,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts[0] == "datei":
             if self.headers.get("Authorization"): return self.answer(400, b"{}")
             return self.answer(200, (ROOT / "/".join(parts[1:])).read_bytes(), "application/octet-stream")
+        if EXPIRED and self.headers.get("Authorization"): return self.answer(401, b"{}")
         if TOKEN and self.headers.get("Authorization") != f"Bearer {TOKEN}": return self.answer(404, b"{}")
         if len(parts) == 4 and parts[0] == "repos" and parts[3] == "releases" and (ROOT / parts[2]).is_dir():
             releases = [{"tag_name": version.name, "draft": version.name.endswith("9"), "prerelease": "-" in version.name, "body": "## Neu\n- „Größer“ & 'besser'\n$(touch /tmp/boese)", "html_url": f"https://github.com/denni95112/{parts[2]}/releases/tag/{version.name}",
