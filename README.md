@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Beta: noch nicht für den Einsatz gedacht.** Bitte testet die Programme bei Diensten und Übungen. Es gibt keine Garantie, dass sie fehlerfrei laufen oder dass die Zahlen stimmen.
+
 # Drohnen-Programme
 
 Installiert vier Programme für Drohneneinheiten auf einem Rechner im Fahrzeug und hält sie aktuell. Du wählst aus, welche du brauchst.
