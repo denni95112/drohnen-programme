@@ -30,14 +30,14 @@ Alle vier brauchen einen Zugang zu [UAV-BOS](https://beta.uav-bos.de/) für die 
 2. `Drohnen-Programme.bat` doppelklicken. Windows warnt vor einem unbekannten Herausgeber: „Weitere Informationen“, „Trotzdem ausführen“
 3. Nummern der Programme eintippen, mit der Eingabetaste bestätigen
 
-Danach jedes Programm im Browser öffnen, ein Passwort festlegen und unter „Einstellungen“ Adresse und Key von UAV-BOS eintragen. Andere Rechner, Tablets und Handys im selben Netz öffnen dieselbe Adresse.
+Danach jedes Programm im Browser öffnen, ein Passwort festlegen und unter „Einstellungen“ die Adresse der API (`https://customer-api.uav-bos.de`) und den API-Key von UAV-BOS eintragen. Welche Rechte der Key braucht, steht dort. Andere Rechner, Tablets und Handys im selben Netz öffnen dieselbe Adresse.
 
 Rechne je Programm mit rund 150 MB, für die Land-Suche mit 1 GB zusätzlich für den Fahrplan.
 
 ## Updates
 Einmal am Tag sieht der Rechner nach neuen Versionen, wenn er Internet hat. Auf der Seite des Programms steht dann „Update“ neben „Einstellungen“.
 
-- **Nichts installiert sich von selbst.** Ein Klick startet das Update. Läuft gerade eine Suche oder ein Flug, wartet es, bis ihr fertig seid.
+- **Nichts installiert sich von selbst.** Ein Klick startet das Update. Läuft gerade eine Suche oder ein Flug, wird nicht aktualisiert. Danach noch einmal klicken.
 - Vorher werden die Daten gesichert, die letzten drei Sicherungen bleiben.
 - Startet die neue Version nicht oder geht mittendrin der Strom aus, läuft die vorige mit ihren Daten weiter.
 - Alle auf einmal: `sudo drohnen-programme aktualisieren`, unter Windows noch einmal `Drohnen-Programme.bat`.
@@ -52,7 +52,6 @@ Linux im Terminal, zum Beispiel:
 | `sudo drohnen-programme aktualisieren landsuche --trotzdem` | auch während einer Suche oder eines Fluges |
 | `sudo drohnen-programme entfernen drift` | Einstellungen und Daten bleiben |
 | `sudo drohnen-programme kanal stabil` | keine Betas mehr (`beta` nimmt sie wieder mit) |
-| `sudo drohnen-programme schluessel` | Zugang, solange die Repositories nicht öffentlich sind |
 
 Unter Windows heißen sie genauso. In der Eingabeaufforderung im entpackten Ordner: `Drohnen-Programme.bat entfernen drift`, und `trotzdem` ohne Striche.
 
@@ -67,25 +66,27 @@ Den Dienst vorher **nicht** entfernen. Das Installationsprogramm findet ihn und 
 | Sicherungen und Verwaltung | `/var/lib/drohnen-programme`, `/etc/drohnen-programme` | `Verwaltung` |
 
 ## Alles entfernen
-Das löscht auch alle Einstellungen, Daten und Sicherungen.
+Das löscht auch alle Einstellungen, Daten und Sicherungen. Einen alten Ordner von Hand, zum Beispiel `C:\Flugzeit`, bitte selbst löschen: Darin liegt noch der Key von UAV-BOS.
 
 **Linux**
 ```sh
 sudo drohnen-programme entfernen flugzeit drift abgesucht landsuche
 sudo systemctl disable --now drohnen-programme-suchen.timer drohnen-programme-reparieren.service
-sudo rm -rf /var/lib/{flugzeit,drift,abgesucht,landsuche,drohnen-programme} /etc/drohnen-programme /usr/local/bin/drohnen-programme /etc/systemd/system/drohnen-programme-*
+sudo rm -rf /var/lib/{flugzeit,drift,abgesucht,landsuche,drohnen-programme} /etc/drohnen-programme /etc/default/{flugzeit,drift,abgesucht,landsuche} /usr/local/bin/drohnen-programme /etc/systemd/system/drohnen-programme-*
 sudo systemctl daemon-reload
 ```
 
 **Windows**, in einer PowerShell als Administrator:
 ```powershell
-& "$env:ProgramFiles\Drohnen-Programme\Verwaltung\Drohnen-Programme.ps1" entfernen flugzeit drift abgesucht landsuche
-Unregister-ScheduledTask -TaskName 'Drohnen-Programme *' -Confirm:$false
-Remove-Item -Recurse -Force "$env:ProgramFiles\Drohnen-Programme"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\Drohnen-Programme\Verwaltung\Drohnen-Programme.ps1" entfernen flugzeit drift abgesucht landsuche
+if ($LASTEXITCODE -eq 0) {
+    Unregister-ScheduledTask -TaskName 'Drohnen-Programme *' -Confirm:$false
+    Remove-Item -Recurse -Force "$env:ProgramFiles\Drohnen-Programme"
+}
 ```
 
 ## Was es tut und was nicht
-- Es lädt nur Releases dieser fünf Repositories und prüft die Prüfsumme.
+- Es lädt nur Releases dieser fünf Repositories und prüft die Prüfsumme. Fehlende Werkzeuge wie `jq` holt es unter Linux aus den Paketquellen des Systems.
 - Die Programme laufen als Dienste ohne besondere Rechte und dürfen nur in ihren Datenordner schreiben. Sie laden und ändern sich nie selbst, das macht dieses Installationsprogramm.
 - Es sendet nichts über euch. GitHub sieht wie bei jeder Webseite eure IP-Adresse.
 - Die Seiten laufen im Netz des Fahrzeugs über HTTP. Gebt die Ports nicht im Router frei.

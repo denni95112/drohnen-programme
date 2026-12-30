@@ -63,7 +63,9 @@ try {
     $null = Start-It $self 'reparieren'; for ($i = 0; $i -lt 40 -and -not (Get-Version 5110); $i++) { Start-Sleep 1 }
     Test-Has 'Stecker gezogen: wieder der alte' (Get-CimInstance Win32_Service -Filter "Name='Landsuche'").PathName $byHand
     Test-Same 'mit seinen Einstellungen' (Send-It Get 'settings').maxDistance 6600
+    $null = New-Item -ItemType Directory -Force "$top\Daten\Landsuche"; Set-Content "$top\Daten\Landsuche\frueher.txt" 'x'
     $null = Start-It $first 'installieren', 'landsuche'; Test-Same 'übernommen' $code 0
+    Test-Same 'frühere Daten liegen daneben' (@(Get-ChildItem "$top\Daten\Landsuche.vor-*\frueher.txt").Count) 1
     Test-Has 'läuft am neuen Ort' (Get-CimInstance Win32_Service -Filter "Name='Landsuche'").PathName "$top\Landsuche\Landsuche.exe"
     Test-Same 'Einstellungen sind mitgekommen' (Send-It Get 'settings').maxDistance 6600
     Test-Same 'alter Ordner ist unberührt' (Test-Path "$byHand\daten\landsuche.sqlite") $true
@@ -136,7 +138,8 @@ try {
     Test-Same 'alte Version läuft' (Get-Version 5110) $new
     Test-Same 'Einstellungen gerettet' (Send-It Get 'settings').maxDistance 7700
     Test-Same 'auf der Seite' (Send-It Get 'update').state 'failed'
-    Test-Same 'Rechte der zurückgeholten Daten' ((& icacls.exe "$top\Daten\Landsuche" | Out-String) -match 'LOCAL SERVICE:.*\(M\)') $true
+    Test-Same 'Rechte der zurückgeholten Daten' ((& icacls.exe "$top\Daten\Landsuche" | Out-String) -match 'NT SERVICE\\Landsuche:.*\(M\)') $true
+    Test-Same 'die anderen Dienste kommen nicht daran' ((& icacls.exe "$top\Daten\Landsuche" /T | Out-String) -match 'LOCAL SERVICE') $false
     foreach ($step in 'daten', 'zurueck') { Test-Plug $step $new }
 
     Write-Host '== Beschädigtes Paket'
@@ -171,6 +174,12 @@ try {
     Copy-Item "$here\Drohnen-Programme.bat" (Split-Path $first); $env:DP_OHNE_PAUSE = '1'
     $out = & cmd.exe /c "`"$(Split-Path $first)\Drohnen-Programme.bat`" kanal stabil" | Out-String; Test-Has 'mit Angaben' $out 'Kanal: stabil'
     $out = & cmd.exe /c "`"$(Split-Path $first)\Drohnen-Programme.bat`" erhoeht kanal beta" | Out-String; Test-Has 'nach der Frage von Windows' $out 'Kanal: beta'
+    # Die Frage von Windows in einem Ordner, wie ihn ein zweiter Download anlegt. where.exe ohne Angaben meldet wie fltmc einen Fehler
+    $odd = Join-Path $env:TEMP 'a (1) & b'; $null = New-Item -ItemType Directory $odd; Copy-Item "$here\Drohnen-Programme.bat", $self $odd; Copy-Item "$env:SystemRoot\System32\where.exe" "$odd\fltmc.exe"
+    Push-Location $odd; $null = & cmd.exe /c "Drohnen-Programme.bat kanal stabil"; Pop-Location
+    for ($i = 0; $i -lt 40 -and [IO.File]::ReadAllText("$state\kanal") -ne 'stabil'; $i++) { Start-Sleep 1 }
+    Test-Same 'mit Klammern im Ordner' ([IO.File]::ReadAllText("$state\kanal")) 'stabil'
+    Start-Sleep 3; $null = Start-It $self 'kanal', 'beta'
     $out = & cmd.exe /c "echo q| `"$(Split-Path $first)\Drohnen-Programme.bat`"" | Out-String; Test-Has 'Menü' $out 'Welche Programme'
 } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
 if ($bad) { Write-Host "$bad Fehler."; exit 1 }

@@ -205,6 +205,8 @@ restore_data() { # Programm, Sicherung
         mv "$data.wieder" "$data"
     fi
     if [ -d "$data.kaputt" ]; then
+        # Lief das Programm nach einem ersten Versuch weiter, steht darin vielleicht etwas Neues: Dann bleibt der Ordner liegen
+        if [ "$(noted "$id" versuch)" = ja ]; then mv "$data.kaputt" "$data.vor-$(date +%Y%m%d-%H%M%S)"; sync -f "$data"; return 0; fi
         find "$data.kaputt" -mindepth 1 -maxdepth 1 -type f -name 'fahrplan-*.bin' -exec mv -n -t "$data" {} + || true
         rm -rf "$data.kaputt"
     fi
@@ -239,7 +241,10 @@ repair() {
         if undo "$id"; then
             say "$(info "$id" name): Ein unterbrochenes Update ist zurückgenommen."
             status "$id" failed "Das letzte Update wurde unterbrochen. Die vorige Version läuft weiter, die Daten sind unverändert."
-        else say "$(info "$id" name): Die Daten ließen sich nicht wiederherstellen. Sicherung: $(noted "$id" sicherung)" >&2; fi
+        else
+            say "$(info "$id" name): Die Daten ließen sich nicht wiederherstellen. Sicherung: $(noted "$id" sicherung)" >&2
+            note "$id" versuch ja || true
+        fi
         systemctl reset-failed "$id" 2>/dev/null || true
         systemctl start --no-block "$id" 2>/dev/null || true
     done

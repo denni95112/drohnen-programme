@@ -76,14 +76,24 @@ function Write-Safe([string]$file, [string]$text) {
     try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
     if (Test-Path -LiteralPath $file) { [IO.File]::Replace("$file.neu", $file, [NullString]::Value) } else { [IO.File]::Move("$file.neu", $file) }
 }
+# Alles in diesem Ordner steht wirklich auf der Platte und nicht nur im Speicher von Windows
+function Sync-Folder([string]$folder) {
+    foreach ($file in Get-ChildItem -LiteralPath $folder -Recurse -Force -File) {
+        $stream = [IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'ReadWrite'); try { $stream.Flush($true) } finally { $stream.Dispose() }
+    }
+}
 function Set-Rights([string]$folder, [string[]]$rights) {
     $null = & icacls.exe $folder /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' @rights /Q
     if ($LASTEXITCODE -ne 0) { throw "Die Rechte von $folder ließen sich nicht setzen." }
 }
-# Darin liegen der Key von UAV-BOS und die Suchen: nur Administratoren und der Dienst
+# Darin liegen der Key von UAV-BOS und die Suchen. Der Dienst kommt erst hinein, wenn der Ordner fertig gefüllt ist (Register-Program)
 function New-DataFolder([string]$folder) {
     $null = New-Item -ItemType Directory -Force $folder
-    Set-Rights $folder '*S-1-5-19:(OI)(CI)M'
+    Set-Rights $folder @()
+}
+# Der Dienst darf in diesen Ordner schreiben und könnte aus ihm eine Verknüpfung machen. Dorthin geht das Skript nicht
+function Assert-Plain([string]$folder) {
+    if ((Test-Path -LiteralPath $folder) -and ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "$folder ist eine Verknüpfung auf einen anderen Ordner." }
 }
 
 function Get-Port([string]$folder, [int]$usual) {
@@ -270,6 +280,10 @@ function Register-Program([string]$id) {
     $null = & sc.exe config $p.Exe start= delayed-auto
     if ($LASTEXITCODE -ne 0) { throw 'Der Dienst ließ sich nicht einrichten.' }
     $null = & sc.exe failure $p.Exe reset= 86400 actions= restart/5000/restart/15000/restart/60000
+    # Nur dieser eine Dienst: Alle vier laufen unter demselben Konto und sollen nicht an die Daten der anderen kommen
+    $null = & sc.exe sidtype $p.Exe unrestricted
+    Assert-Plain (Get-Data $id)
+    Set-Rights (Get-Data $id) "NT SERVICE\$($p.Exe):(OI)(CI)M"
     Set-Firewall $id $exe
 }
 
@@ -283,6 +297,7 @@ function Copy-Data([string]$from, [string]$to, [string[]]$without) {
 function Save-Backup([string]$id, [string]$version) {
     $target = Join-Path $State 'sicherung'; $work = Join-Path $State "laden\sicherung-$id"
     $file = Join-Path $target "$id-$(if ($version) { $version } else { 'unbekannt' })-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
+    Assert-Plain (Get-Data $id)
     Remove-Folder $work
     $null = New-Item -ItemType Directory -Force $work
     try {
@@ -301,20 +316,27 @@ function Save-Backup([string]$id, [string]$version) {
 }
 
 # Stellt die Daten aus der Sicherung wieder her, auch wenn mittendrin der Strom ausfällt
-function Restore-Data([string]$id, [string]$backup) {
+# Erster Teil, während das Programm noch läuft: auspacken. Ist die Platte voll, ist damit noch nichts gestört
+function Expand-Backup([string]$id, [string]$backup) {
     $data = Get-Data $id
-    if ((Get-Notes $id)['daten'] -ne 'bereit') {
-        Remove-Folder "$data.wieder"
-        New-DataFolder "$data.wieder"
-        [IO.Compression.ZipFile]::ExtractToDirectory($backup, "$data.wieder")
-        Add-Note $id 'daten' 'bereit'
-    }
+    if ((Get-Notes $id)['daten'] -eq 'bereit') { return }
+    Remove-Folder "$data.wieder"
+    New-DataFolder "$data.wieder"
+    [IO.Compression.ZipFile]::ExtractToDirectory($backup, "$data.wieder")
+    Sync-Folder "$data.wieder"
+    Add-Note $id 'daten' 'bereit'
+}
+function Restore-Data([string]$id) {
+    $data = Get-Data $id
+    Assert-Plain $data
     if (Test-Path -LiteralPath "$data.wieder") {
         if ((Test-Path -LiteralPath $data) -and -not (Test-Path -LiteralPath "$data.kaputt")) { Move-Folder $data "$data.kaputt" }
         Step 'daten'
         Move-Folder "$data.wieder" $data
     }
     if (Test-Path -LiteralPath "$data.kaputt") {
+        # Lief das Programm nach einem ersten Versuch weiter, steht darin vielleicht etwas Neues: Dann bleibt der Ordner liegen
+        if ((Get-Notes $id)['versuch']) { Move-Folder "$data.kaputt" "$data.vor-$(Get-Date -Format yyyyMMdd-HHmmss)"; return }
         Get-ChildItem -LiteralPath "$data.kaputt" -Filter 'fahrplan-*.bin' -File -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { try { [IO.File]::Move($_.FullName, (Join-Path $data $_.Name)) } catch { $null = $_ } }
         Remove-Folder "$data.kaputt"
     }
@@ -322,14 +344,18 @@ function Restore-Data([string]$id, [string]$backup) {
 
 # Zurück zu dem, was vorher war. Jeder Schritt darf auch ein zweites Mal kommen
 function Undo([string]$id) {
-    $folder = Get-Folder $id; $notes = Get-Notes $id; $exe = $Programs[$id].Exe
+    $folder = Get-Folder $id; $data = Get-Data $id; $notes = Get-Notes $id; $exe = $Programs[$id].Exe
+    # Hat die neue Version nie laufen können, sind die Daten ohnehin die alten
+    $isBack = $notes['zurueck'] -or ($notes['sicherung'] -and $notes['gestartet'] -and (Test-Path -LiteralPath "$folder.alt"))
+    if ($isBack) { Expand-Backup $id $notes['sicherung'] }
     Stop-Program $id
     if ($notes['vonhand']) {
         # Der alte Ordner ist unberührt, es fehlt nur der Weg dorthin
         Set-ServicePath $id $notes['vonhand']
         Set-Firewall $id ([regex]::Match($notes['vonhand'], '^"?(.+?\.exe)').Groups[1].Value)
         Remove-Folder $folder
-        if ($notes['kopie']) { Remove-Folder (Get-Data $id) }
+        if ($notes['kopie']) { Remove-Folder $data }
+        if ($notes['weggelegt'] -and (Test-Path -LiteralPath $notes['weggelegt'])) { Move-Folder $notes['weggelegt'] $data }
     } elseif ($notes['art'] -eq 'hand') {
         $null = $id # noch vor dem ersten Schritt
     } elseif ($notes['art'] -eq 'neu') {
@@ -338,34 +364,47 @@ function Undo([string]$id) {
         Remove-Folder $folder
     } else {
         if (Test-Path -LiteralPath "$folder.alt") {
-            # Hat die neue Version nie laufen können, sind die Daten ohnehin die alten. Zuerst merken, dann tauschen
-            if ($notes['sicherung'] -and $notes['gestartet']) { Add-Note $id 'zurueck' 'ja' }
+            if ($isBack) { Add-Note $id 'zurueck' 'ja' } # zuerst merken, dann tauschen
             Remove-Folder $folder
             Move-Folder "$folder.alt" $folder
         }
         Step 'zurueck'
-        if ((Get-Notes $id)['zurueck']) { Restore-Data $id $notes['sicherung'] }
+        if ($isBack) { Restore-Data $id }
         Register-Program $id
     }
     Remove-Folder "$folder.neu"
     Clear-Notes $id
 }
 
+# Was übrig ist, stört niemanden. Hält jemand noch eine Datei fest, klappt es beim nächsten Mal
+function Clear-Rest([string]$folder) { try { Remove-Folder $folder } catch { Write-Warning $_.Exception.Message } }
+
 # Nach einem Stromausfall: Was angefangen war, wird zurückgenommen. Danach ist nichts Halbes mehr da
 function Repair-All {
     foreach ($id in $Programs.Keys) {
-        if (Test-Path -LiteralPath (Join-Path $State "laufend\$id")) {
+        $isOpen = Test-Path -LiteralPath (Join-Path $State "laufend\$id")
+        # Ging es schon einmal nicht, stört es nicht alle zwei Minuten den Betrieb, sondern erst wieder beim Start oder von Hand
+        if ($isOpen -and $Action -eq 'wunsch' -and (Get-Notes $id)['versuch']) { continue }
+        if ($isOpen) {
             $isNew = (Get-Notes $id)['art'] -eq 'neu'
             try {
                 Undo $id
                 Say "$($Programs[$id].Name): Eine unterbrochene Installation ist zurückgenommen."
                 if (Test-Installed $id) { Set-Status $id 'failed' 'Das letzte Update wurde unterbrochen. Die vorige Version läuft weiter, die Daten sind unverändert.' }
-            } catch { Write-Warning "$($Programs[$id].Name): $($_.Exception.Message) Sicherung: $((Get-Notes $id)['sicherung'])" }
+            } catch {
+                Write-Warning "$($Programs[$id].Name): $($_.Exception.Message) Sicherung: $((Get-Notes $id)['sicherung'])"
+                try { Add-Note $id 'versuch' 'ja' } catch { $null = $_ }
+            }
             if (-not $isNew) { $null = Start-Program $id }
         }
-        if (-not (Test-Path -LiteralPath (Join-Path $State "laufend\$id"))) { foreach ($end in 'neu', 'alt', 'auspacken') { Remove-Folder "$(Get-Folder $id).$end" } }
+        if (-not (Test-Path -LiteralPath (Join-Path $State "laufend\$id"))) {
+            foreach ($end in 'neu', 'alt', 'auspacken') { Clear-Rest "$(Get-Folder $id).$end" }
+            # Die Sperre haben wir: Wer jetzt noch "läuft", wurde beim Laden unterbrochen
+            $file = Join-Path $State "status\$id.json"
+            if ((Test-Path -LiteralPath $file) -and [IO.File]::ReadAllText($file) -match '"state":\s*"running"') { Set-Status $id 'ready' 'Das Laden wurde unterbrochen.' }
+        }
     }
-    Get-ChildItem -LiteralPath (Join-Path $State 'laden') -Directory | ForEach-Object { Remove-Folder $_.FullName }
+    Get-ChildItem -LiteralPath (Join-Path $State 'laden') -Directory | ForEach-Object { Clear-Rest $_.FullName }
     Get-ChildItem -LiteralPath (Join-Path $State 'sicherung') -Filter '*.neu' | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
@@ -399,6 +438,7 @@ function Install-Program([string]$id) {
             # Ein eigener Port bleibt
             $settings = Join-Path $new 'appsettings.json'
             [IO.File]::WriteAllText($settings, ([IO.File]::ReadAllText($settings) -replace '("Urls"\s*:\s*"[^"]*:)\d+', "`${1}$port"), (New-Object Text.UTF8Encoding($false)))
+            Sync-Folder $new
             Move-Folder $new "$folder.neu"
             Remove-Folder "$folder.auspacken"
         } catch { throw 'Das Paket ließ sich nicht auspacken. Ist der Speicher voll? Es ist nichts geändert.' }
@@ -415,6 +455,8 @@ function Install-Program([string]$id) {
         $isBegun = $true
         Step 'gemerkt'
         if ($isUpdate) {
+            Assert-Plain $data
+            Remove-Folder "$folder.alt"
             Stop-Program $id
             try { $backup = Save-Backup $id $old } catch { throw 'Die Sicherung ließ sich nicht anlegen. Ist der Speicher voll?' }
             Add-Note $id 'sicherung' $backup
@@ -426,10 +468,18 @@ function Install-Program([string]$id) {
                 Add-Note $id 'vonhand' (Get-ServicePath $id)
                 Stop-Program $id
                 $source = Join-Path $hand 'daten'
-                if ((Test-Path -LiteralPath $source) -and -not (Test-Path -LiteralPath $data)) {
+                if (Test-Path -LiteralPath $source) {
+                    # Es zählt, womit bisher gearbeitet wurde. Daten einer früheren Installation bleiben daneben liegen
+                    if (Test-Path -LiteralPath $data) {
+                        $aside = "$data.vor-$(Get-Date -Format yyyyMMdd-HHmmss)"
+                        Add-Note $id 'weggelegt' $aside
+                        Move-Folder $data $aside
+                        Say "Daten einer früheren Installation liegen jetzt in $aside."
+                    }
                     Add-Note $id 'kopie' 'ja'
                     New-DataFolder $data
                     Copy-Data $source $data
+                    Sync-Folder $data
                 }
                 Step 'kopiert'
             }
@@ -444,10 +494,10 @@ function Install-Program([string]$id) {
         Step 'laeuft'
         Clear-Notes $id
         $isBegun = $false
-        Remove-Folder "$folder.alt"
         Set-Status $id 'done' "Version $version ist installiert." $release
+        Clear-Rest "$folder.alt"
         Say "$($p.Name) $version läuft: http://localhost:$port, im Netzwerk http://$($env:COMPUTERNAME):$port"
-        if ($hand) { Say "Der alte Ordner $hand wird nicht mehr gebraucht. Er liegt noch da, mit einer Kopie der Daten." }
+        if ($hand) { Say "Der alte Ordner $hand wird nicht mehr gebraucht. Er liegt noch da, mit den Daten bis jetzt." }
         return $true
     } catch {
         $text = $_.Exception.Message
@@ -509,6 +559,7 @@ function Register-Tasks {
 function Copy-Script([string]$from) {
     # Windows PowerShell liest Umlaute nur mit dieser Kennung am Anfang richtig, darum wird die Datei Byte für Byte kopiert
     Copy-Item -Force -LiteralPath $from "$Self.neu"
+    $stream = [IO.File]::Open("$Self.neu", 'Open', 'ReadWrite'); try { $stream.Flush($true) } finally { $stream.Dispose() }
     if (Test-Path -LiteralPath $Self) { [IO.File]::Replace("$Self.neu", $Self, [NullString]::Value) } else { [IO.File]::Move("$Self.neu", $Self) }
 }
 

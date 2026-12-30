@@ -15,7 +15,7 @@ if "%~1"=="erhoeht" (
 )
 set "DP_BAT=%~f0"
 set "DP_WORTE=erhoeht %*"
-powershell -NoProfile -Command "try { Start-Process -Verb RunAs -FilePath $env:DP_BAT -ArgumentList $env:DP_WORTE } catch { exit 1 }"
+powershell -NoProfile -Command "try { Start-Process -Verb RunAs -FilePath $env:ComSpec -ArgumentList ('/d /s /c \"\"' + $env:DP_BAT + '\" ' + $env:DP_WORTE + '\"') } catch { exit 1 }"
 if errorlevel 1 (
     echo Ohne Administratorrechte geht es nicht. Es ist nichts geaendert.
     pause
