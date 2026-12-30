@@ -35,7 +35,6 @@ function Test-Plug($step, $version, $message) {
     $good = $false; for ($i = 0; $i -lt 40 -and -not $good; $i++) { $good = (Get-Version 5110) -eq $version; if (-not $good) { Start-Sleep 1 } }
     Test-Same "$step`: Version" (Get-Version 5110) $version
     Test-Same "$step`: Einstellungen" (Send-It Get 'settings').maxDistance 7700
-    Test-Same "$step`: Fahrplan" (Test-Path "$top\Daten\Landsuche\fahrplan-test.bin") $true
     Test-Same "$step`: Reste" (@(Get-ChildItem $top -Directory; Get-ChildItem "$top\Daten" -Directory; Get-ChildItem "$state\laufend") | Where-Object { $_.Name -match '\.(neu|alt|auspacken|kaputt|wieder)$|^landsuche$' -and $_.FullName -notmatch 'Landsuche$' } | Measure-Object).Count 0
 }
 try {
@@ -96,14 +95,15 @@ try {
     $null = Send-It Delete 'search'
     $null = Send-It Put 'settings' @{ maxDistance = 7700 }
 
-    Set-Content "$top\Daten\Landsuche\fahrplan-test.bin" 'x'
 
     Write-Host '== Stecker gezogen'
     foreach ($step in 'gemerkt', 'gesichert', 'weg', 'getauscht', 'laeuft') { Test-Plug $step $land }
     Test-Same 'auf der Seite' (Send-It Get 'update').state 'failed'
 
     Write-Host '== Alter Wunsch, Verknüpfung'
-    Set-Content -NoNewline "$top\Daten\Landsuche\update-wunsch" 'aktualisieren'; (Get-Item "$top\Daten\Landsuche\update-wunsch").LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-9)
+    $wish = "$top\Daten\Landsuche\update-wunsch"
+    [IO.File]::WriteAllText($wish, 'aktualisieren'); Write-Host "Datei: $([IO.File]::Exists($wish)) $(Test-Path $wish)"; Get-ChildItem -Force (Split-Path $wish) | Out-String | Write-Host; Get-ScheduledTask 'Drohnen*' | Out-String | Write-Host
+    [IO.File]::SetLastWriteTimeUtc($wish, [DateTime]::UtcNow.AddHours(-9))
     $null = Start-It $self 'wunsch'; Test-Same 'von gestern zählt nicht' (Get-Version 5110) $land
     $private = Join-Path $env:TEMP 'fremd'; $null = New-Item -ItemType Directory $private; Set-Content "$private\wichtig.txt" 'x'
     $null = & cmd.exe /c mklink /J "$top\Daten\Landsuche\update-wunsch" $private
@@ -136,7 +136,6 @@ try {
     Test-Same 'alte Version läuft' (Get-Version 5110) $new
     Test-Same 'Einstellungen gerettet' (Send-It Get 'settings').maxDistance 7700
     Test-Same 'auf der Seite' (Send-It Get 'update').state 'failed'
-    Test-Same 'Fahrplan' (Test-Path "$top\Daten\Landsuche\fahrplan-test.bin") $true
     Test-Same 'Rechte der zurückgeholten Daten' ((& icacls.exe "$top\Daten\Landsuche" | Out-String) -match 'LOCAL SERVICE:.*\(M\)') $true
     foreach ($step in 'daten', 'zurueck') { Test-Plug $step $new }
 

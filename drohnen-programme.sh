@@ -173,6 +173,9 @@ backup() { # Programm, Version. Ohne Fahrplan und andere Daten, die sich wieder 
     echo "$file"
 }
 
+# Nach mehreren Starts kurz hintereinander weigert sich systemd sonst
+restart() { systemctl reset-failed "$1" 2>/dev/null || true; systemctl restart "$1"; }
+
 is_running() { # Programm: antwortet es innerhalb einer Minute?
     local _
     for _ in $(seq 60); do
@@ -237,6 +240,7 @@ repair() {
             say "$(info "$id" name): Ein unterbrochenes Update ist zurückgenommen."
             status "$id" failed "Das letzte Update wurde unterbrochen. Die vorige Version läuft weiter, die Daten sind unverändert."
         else say "$(info "$id" name): Die Daten ließen sich nicht wiederherstellen. Sicherung: $(noted "$id" sicherung)" >&2; fi
+        systemctl reset-failed "$id" 2>/dev/null || true
         systemctl start --no-block "$id" 2>/dev/null || true
     done
     rm -rf "$STATE"/laden.* "$STATE"/sicherung/*.neu "$STATE"/laufend/*.neu
@@ -309,12 +313,12 @@ install_program() { # Programm
         saved=$(noted "$id" sicherung)
         if [ -z "$saved" ]; then # noch vor dem Tausch
             undo "$id" || true
-            systemctl restart "$id" || true
+            restart "$id" || true
             problem "$id" "Die Sicherung ließ sich nicht anlegen. Ist der Speicher voll? Es ist nichts geändert."
         elif ! undo "$id"; then
             problem "$id" "Version $version startet nicht, und die Daten ließen sich nicht zurückholen. Die Sicherung liegt in $saved"
         else
-            systemctl restart "$id" || true
+            restart "$id" || true
             if is_running "$id"; then problem "$id" "Version $version startet nicht. Die vorige Version läuft wieder, die Daten sind unverändert."
             else problem "$id" "Weder die neue noch die vorige Version startet. Einzelheiten: sudo journalctl -u $id -n 50. Sicherung: $saved"; fi
         fi
@@ -353,7 +357,7 @@ swap() { # Programm, bisherige Version, 1: es gibt eine
     note "$id" gestartet ja || return 1
     systemctl daemon-reload
     systemctl enable --quiet "$id" || return 1
-    systemctl restart "$id"
+    restart "$id"
 }
 
 problem() { # Programm, Text
