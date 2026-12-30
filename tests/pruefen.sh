@@ -70,7 +70,9 @@ ok "auf dem eigenen Port" "$(version 6080)" "$NEW"
 
 echo "== Kaputte Version"
 broken() { # Version, was
-    mkdir -p "$R/land-suche/$1"; local a="landsuche-$1-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)"
+    local a
+    mkdir -p "$R/land-suche/$1"
+    a="landsuche-$1-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)"
     mkdir "$WORK/bau"; tar -C "$WORK/bau" -xzf "$PACKAGES/land-suche/$NEW/landsuche-$NEW-${a##*-linux-}.tar.gz" 2>/dev/null || tar -C "$WORK/bau" -xzf "$PACKAGES/land-suche/$NEW/landsuche-$NEW-linux-${a##*-}.tar.gz"
     mv "$WORK/bau"/* "$WORK/bau/$a"; echo "$1" > "$WORK/bau/$a/VERSION"
     # Sie zerstört auch noch die Einstellungen
