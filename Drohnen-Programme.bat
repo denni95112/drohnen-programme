@@ -6,7 +6,7 @@ if not exist "%~dp0Drohnen-Programme.ps1" (
     pause
     exit /b 1
 )
-fltmc >nul 2>&1
+"%SystemRoot%\System32\fltmc.exe" >nul 2>&1
 if not errorlevel 1 goto start
 if "%~1"=="erhoeht" (
     echo Ohne Administratorrechte geht es nicht.
@@ -15,7 +15,7 @@ if "%~1"=="erhoeht" (
 )
 set "DP_BAT=%~f0"
 set "DP_WORTE=erhoeht %*"
-powershell -NoProfile -Command "try { Start-Process -Verb RunAs -FilePath $env:ComSpec -ArgumentList ('/d /s /c \"\"' + $env:DP_BAT + '\" ' + $env:DP_WORTE + '\"') } catch { exit 1 }"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "try { Start-Process -Verb RunAs -FilePath $env:ComSpec -ArgumentList ('/d /s /c \"\"' + $env:DP_BAT + '\" ' + $env:DP_WORTE + '\"') } catch { exit 1 }"
 if errorlevel 1 (
     echo Ohne Administratorrechte geht es nicht. Es ist nichts geaendert.
     pause
@@ -30,7 +30,7 @@ if not "%~1"=="erhoeht" set "WORTE=%WORTE% %~1"
 shift /1
 goto wort
 :los
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Drohnen-Programme.ps1"%WORTE%
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Drohnen-Programme.ps1"%WORTE%
 set "ERGEBNIS=%ERRORLEVEL%"
 if not defined DP_OHNE_PAUSE pause
 exit /b %ERGEBNIS%

@@ -174,8 +174,9 @@ try {
     Copy-Item "$here\Drohnen-Programme.bat" (Split-Path $first); $env:DP_OHNE_PAUSE = '1'
     $out = & cmd.exe /c "`"$(Split-Path $first)\Drohnen-Programme.bat`" kanal stabil" | Out-String; Test-Has 'mit Angaben' $out 'Kanal: stabil'
     $out = & cmd.exe /c "`"$(Split-Path $first)\Drohnen-Programme.bat`" erhoeht kanal beta" | Out-String; Test-Has 'nach der Frage von Windows' $out 'Kanal: beta'
-    # Die Frage von Windows in einem Ordner, wie ihn ein zweiter Download anlegt. where.exe ohne Angaben meldet wie fltmc einen Fehler
-    $odd = Join-Path $env:TEMP 'a (1) & b'; $null = New-Item -ItemType Directory $odd; Copy-Item "$here\Drohnen-Programme.bat", $self $odd; Copy-Item "$env:SystemRoot\System32\where.exe" "$odd\fltmc.exe"
+    # Die Frage von Windows in einem Ordner, wie ihn ein zweiter Download anlegt. Beim ersten Aufruf fehlen angeblich die Rechte
+    $odd = Join-Path $env:TEMP 'a (1) & b'; $null = New-Item -ItemType Directory $odd; Copy-Item $self $odd
+    [IO.File]::WriteAllText("$odd\Drohnen-Programme.bat", [IO.File]::ReadAllText("$here\Drohnen-Programme.bat").Replace('"%SystemRoot%\System32\fltmc.exe" >nul 2>&1', 'if "%~1"=="erhoeht" (ver >nul) else (where.exe >nul 2>&1)'))
     Push-Location $odd; $null = & cmd.exe /c "Drohnen-Programme.bat kanal stabil"; Pop-Location
     for ($i = 0; $i -lt 40 -and [IO.File]::ReadAllText("$state\kanal") -ne 'stabil'; $i++) { Start-Sleep 1 }
     Test-Same 'mit Klammern im Ordner' ([IO.File]::ReadAllText("$state\kanal")) 'stabil'
