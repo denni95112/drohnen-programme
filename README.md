@@ -14,7 +14,7 @@ Installiert vier Programme für Drohneneinheiten auf einem Rechner im Fahrzeug u
 
 > **Beta, in Erprobung.** Die Programme sind Rechenhilfen. Es entscheiden immer Pilot und Einsatzleitung.
 
-Alle vier brauchen einen Zugang zu [UAV-BOS](https://uav-bos.de) für die Positionen der Drohnen. Land-Suche und Gewässer-Drift rechnen auch ohne.
+Alle vier brauchen einen Zugang zu [UAV-BOS](https://beta.uav-bos.de/) für die Positionen der Drohnen. Land-Suche und Gewässer-Drift rechnen auch ohne.
 
 ## Installieren
 
@@ -37,21 +37,52 @@ Rechne je Programm mit rund 150 MB, für die Land-Suche mit 1 GB zusätzlich fü
 ## Updates
 Einmal am Tag sieht der Rechner nach neuen Versionen, wenn er Internet hat. Auf der Seite des Programms steht dann „Update“ neben „Einstellungen“.
 
-- **Nichts installiert sich von selbst.** Ein Klick startet das Update, und nicht während einer laufenden Suche oder eines Fluges.
+- **Nichts installiert sich von selbst.** Ein Klick startet das Update. Läuft gerade eine Suche oder ein Flug, wartet es, bis ihr fertig seid.
 - Vorher werden die Daten gesichert, die letzten drei Sicherungen bleiben.
-- Startet die neue Version nicht, läuft die vorige mit ihren Daten weiter.
+- Startet die neue Version nicht oder geht mittendrin der Strom aus, läuft die vorige mit ihren Daten weiter.
 - Alle auf einmal: `sudo drohnen-programme aktualisieren`, unter Windows noch einmal `Drohnen-Programme.bat`.
 
-## Befehle (Linux)
+## Befehle
+Linux im Terminal, zum Beispiel:
+
 | | |
 |---|---|
 | `drohnen-programme liste` | Was ist installiert, was läuft? |
 | `sudo drohnen-programme installieren landsuche` | ohne Menü: `flugzeit`, `drift`, `abgesucht`, `landsuche` |
+| `sudo drohnen-programme aktualisieren landsuche --trotzdem` | auch während einer Suche oder eines Fluges |
 | `sudo drohnen-programme entfernen drift` | Einstellungen und Daten bleiben |
 | `sudo drohnen-programme kanal stabil` | keine Betas mehr (`beta` nimmt sie wieder mit) |
 | `sudo drohnen-programme schluessel` | Zugang, solange die Repositories nicht öffentlich sind |
 
-Unter Windows heißen sie genauso: `Drohnen-Programme.ps1 liste` in einer PowerShell als Administrator. Es liegt danach unter `C:\Program Files\Drohnen-Programme`.
+Unter Windows heißen sie genauso. In der Eingabeaufforderung im entpackten Ordner: `Drohnen-Programme.bat entfernen drift`, und `trotzdem` ohne Striche.
+
+## Von Hand eingerichtet?
+Den Dienst vorher **nicht** entfernen. Das Installationsprogramm findet ihn und übernimmt ihn mit allen Daten. Unter Windows kopiert es sie und lässt den alten Ordner unberührt.
+
+## Wo liegt was?
+| | Linux | Windows, unter `C:\Program Files\Drohnen-Programme` |
+|---|---|---|
+| Programme | `/opt/<Programm>` | `Flugzeit`, `Drift`, `Abgesucht`, `Landsuche` |
+| Einstellungen und Daten, mit dem Key von UAV-BOS | `/var/lib/<Programm>` | `Daten` |
+| Sicherungen und Verwaltung | `/var/lib/drohnen-programme`, `/etc/drohnen-programme` | `Verwaltung` |
+
+## Alles entfernen
+Das löscht auch alle Einstellungen, Daten und Sicherungen.
+
+**Linux**
+```sh
+sudo drohnen-programme entfernen flugzeit drift abgesucht landsuche
+sudo systemctl disable --now drohnen-programme-suchen.timer drohnen-programme-reparieren.service
+sudo rm -rf /var/lib/{flugzeit,drift,abgesucht,landsuche,drohnen-programme} /etc/drohnen-programme /usr/local/bin/drohnen-programme /etc/systemd/system/drohnen-programme-*
+sudo systemctl daemon-reload
+```
+
+**Windows**, in einer PowerShell als Administrator:
+```powershell
+& "$env:ProgramFiles\Drohnen-Programme\Verwaltung\Drohnen-Programme.ps1" entfernen flugzeit drift abgesucht landsuche
+Unregister-ScheduledTask -TaskName 'Drohnen-Programme *' -Confirm:$false
+Remove-Item -Recurse -Force "$env:ProgramFiles\Drohnen-Programme"
+```
 
 ## Was es tut und was nicht
 - Es lädt nur Releases dieser fünf Repositories und prüft die Prüfsumme.
